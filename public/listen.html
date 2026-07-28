@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Listen</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #0a0a0a; color: #e0e0e0;
+      display: flex; justify-content: center; align-items: center;
+      min-height: 100vh;
+    }
+    .container { text-align: center; padding: 2rem; width: 100%; max-width: 600px; }
+    h2 { margin-bottom: 1rem; color: #fff; }
+    #status {
+      padding: 1rem; border-radius: 12px; margin-bottom: 1rem;
+      font-size: 0.95rem; background: #1a1a1a; border: 1px solid #333;
+    }
+    #status.active { background: #1b2d3a; border-color: #1e88e5; color: #90caf9; }
+    #status.waiting { background: #3a3a1b; border-color: #fbc02d; color: #fff176; }
+    #status.error { background: #3a1b1b; border-color: #e53935; color: #ef9a9a; }
+    .video-box {
+      width: 100%; margin: 1rem 0;
+      border-radius: 12px; overflow: hidden; background: #111;
+      display: none;
+    }
+    video { width: 100%; display: block; border-radius: 12px; }
+    .viz {
+      width: 100%; height: 80px; margin: 1rem 0;
+      background: #111; border-radius: 8px; overflow: hidden;
+    }
+    canvas { width: 100%; height: 100%; }
+    .volume {
+      font-size: 3rem; margin: 0.5rem 0; opacity: 0.3;
+      transition: opacity 0.1s;
+    }
+    .volume.loud { opacity: 1; }
+    button {
+      padding: 1rem 3rem; font-size: 1.2rem; font-weight: 600;
+      border: none; border-radius: 50px; cursor: pointer;
+      color: #fff; transition: all 0.2s;
+      background: linear-gradient(135deg, #1e88e5, #1565c0);
+      box-shadow: 0 4px 20px rgba(30, 136, 229, 0.3);
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .pulse {
+      display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+      background: #1e88e5; margin-right: 8px;
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.8); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>&#127911; Listen</h2>
+    <div id="status">Connecting to server...</div>
+    <div class="video-box" id="videoBox">
+      <video id="remoteVideo" autoplay playsinline></video>
+    </div>
+    <div class="viz"><canvas id="visualizer"></canvas></div>
+    <div class="volume" id="volume">&#128266;</div>
+    <button id="connectBtn">Connect</button>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    const status = document.getElementById("status");
+    const connectBtn = document.getElementById("connectBtn");
+    const canvas = document.getElementById("visualizer");
+    const ctx = canvas.getContext("2d");
+    const volumeIcon = document.getElementById("volume");
+    const videoBox = document.getElementById("videoBox");
+    const remoteVideo = document.getElementById("remoteVideo");
+
+    let pc = null;
+    let audioCtx = null;
+    let analyser = null;
+    let animFrame = null;
+
+    const rtcConfig = {
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+    };
+
+    socket.on("connect", () => {
+      status.textContent = "Connected to server. Click Connect to start listening.";
+      status.className = "";
+    });
+
+    socket.on("broadcaster-status", (online) => {
+      if (online) {
+        status.textContent = "Phone is online. Click Connect to listen.";
+        status.className = "waiting";
+        connectBtn.disabled = false;
+      } else {
+        status.textContent = "Phone went offline.";
+        status.className = "error";
+        cleanup();
+      }
+    });
+
+    socket.on("offer", async (broadcasterId, desc) => {
+      try {
+        pc = new RTCPeerConnection(rtcConfig);
+
+        pc.ontrack = (e) => {
+          const s = e.streams[0];
+
+          // Check if there's video
+          if (e.track.kind === "video") {
+            remoteVideo.srcObject = s;
+            videoBox.style.display = "block";
+          }
+
+          if (e.track.kind === "audio") {
+            // Play audio
+            const audio = new Audio();
+            audio.srcObject = s;
+            audio.play();
+
+            // Visualizer
+            audioCtx = new AudioContext();
+            const src = audioCtx.createMediaStreamSource(s);
+            analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 256;
+            src.connect(analyser);
+            drawVisualizer();
+          }
+
+          status.innerHTML = '<span class="pulse"></span> Listening live';
+          status.className = "active";
+          connectBtn.textContent = "Connected";
+          connectBtn.disabled = true;
+        };
+
+        pc.onicecandidate = (e) => {
+          if (e.candidate) {
+            socket.emit("ice-candidate", broadcasterId, e.candidate);
+          }
+        };
+
+        pc.onconnectionstatechange = () => {
+          if (pc.connectionState === "disconnected" || pc.connectionState === "failed") {
+            status.textContent = "Connection lost. Click Connect to retry.";
+            status.className = "error";
+            cleanup();
+          }
+        };
+
+        await pc.setRemoteDescription(new RTCSessionDescription(desc));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socket.emit("answer", broadcasterId, pc.localDescription);
+      } catch (err) {
+        status.textContent = "Connection failed: " + err.message;
+        status.className = "error";
+      }
+    });
+
+    socket.on("ice-candidate", async (senderId, candidate) => {
+      if (pc) {
+        try {
+          await pc.addIceCandidate(new RTCIceCandidate(candidate));
+        } catch (e) { /* ignore late candidates */ }
+      }
+    });
+
+    function drawVisualizer() {
+      if (!analyser) return;
+      const bufLen = analyser.frequencyBinCount;
+      const data = new Uint8Array(bufLen);
+      analyser.getByteFrequencyData(data);
+
+      canvas.width = canvas.offsetWidth * 2;
+      canvas.height = canvas.offsetHeight * 2;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const barW = (canvas.width / bufLen) * 2.5;
+      let x = 0;
+      let avg = 0;
+      for (let i = 0; i < bufLen; i++) {
+        const h = (data[i] / 255) * canvas.height;
+        const hue = 200 + (data[i] / 255) * 40;
+        ctx.fillStyle = `hsl(${hue}, 70%, 50%)`;
+        ctx.fillRect(x, canvas.height - h, barW - 1, h);
+        avg += data[i];
+        x += barW;
+        if (x > canvas.width) break;
+      }
+      avg /= bufLen;
+      volumeIcon.className = avg > 30 ? "volume loud" : "volume";
+
+      animFrame = requestAnimationFrame(drawVisualizer);
+    }
+
+    function cleanup() {
+      if (pc) { pc.close(); pc = null; }
+      if (audioCtx) { audioCtx.close(); audioCtx = null; }
+      if (animFrame) { cancelAnimationFrame(animFrame); animFrame = null; }
+      analyser = null;
+      videoBox.style.display = "none";
+      connectBtn.textContent = "Connect";
+      connectBtn.disabled = false;
+    }
+
+    connectBtn.addEventListener("click", () => {
+      connectBtn.disabled = true;
+      connectBtn.textContent = "Waiting for phone...";
+      status.textContent = "Requesting audio stream...";
+      status.className = "waiting";
+      socket.emit("register-listener");
+    });
+  </script>
+</body>
+</html>

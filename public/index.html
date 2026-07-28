@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Phone Mic Stream</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #0a0a0a; color: #e0e0e0;
+      display: flex; justify-content: center; align-items: center;
+      min-height: 100vh;
+    }
+    .container { text-align: center; padding: 2rem; }
+    h1 { font-size: 2rem; margin-bottom: 0.5rem; color: #fff; }
+    p { color: #888; margin-bottom: 2rem; }
+    .buttons { display: flex; gap: 1.5rem; flex-wrap: wrap; justify-content: center; }
+    a {
+      display: flex; flex-direction: column; align-items: center;
+      padding: 2rem 3rem; border-radius: 16px; text-decoration: none;
+      font-size: 1.2rem; font-weight: 600; transition: transform 0.2s, box-shadow 0.2s;
+    }
+    a:hover { transform: translateY(-2px); }
+    .send {
+      background: linear-gradient(135deg, #e53935, #c62828);
+      color: #fff; box-shadow: 0 4px 20px rgba(229, 57, 53, 0.3);
+    }
+    .listen {
+      background: linear-gradient(135deg, #1e88e5, #1565c0);
+      color: #fff; box-shadow: 0 4px 20px rgba(30, 136, 229, 0.3);
+    }
+    .icon { font-size: 3rem; margin-bottom: 0.5rem; }
+    .sub { font-size: 0.85rem; font-weight: 400; opacity: 0.8; margin-top: 0.25rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Phone Mic Stream</h1>
+    <p>Stream your phone's microphone to your laptop in real-time</p>
+    <div class="buttons">
+      <a href="/send" class="send">
+        <div class="icon">&#127908;</div>
+        Send Audio
+        <div class="sub">Open on your phone</div>
+      </a>
+      <a href="/listen" class="listen">
+        <div class="icon">&#127911;</div>
+        Listen
+        <div class="sub">Open on your laptop</div>
+      </a>
+    </div>
+  </div>
+</body>
+</html>
